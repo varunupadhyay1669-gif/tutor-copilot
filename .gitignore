@@ -1,0 +1,17 @@
+node_modules
+.next
+.env.local
+.env*.local
+*.log
+.DS_Store
+.claude
+tsconfig.tsbuildinfo
+*.app.zip
+*.dmg
+*.msi
+*.exe
+
+# Rust build output — gigantic, never commit
+src-tauri/target
+src-tauri/gen
+.vercel

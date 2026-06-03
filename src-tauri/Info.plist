@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>NSMicrophoneUsageDescription</key>
+  <string>Tutor Co-Pilot uses your microphone to transcribe the tutor side of a live lesson and generate teaching suggestions.</string>
+  <key>NSCameraUsageDescription</key>
+  <string>Tutor Co-Pilot can use screen or camera capture only when you explicitly share lesson content.</string>
+</dict>
+</plist>

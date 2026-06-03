@@ -1,0 +1,8 @@
+# Tauri desktop shell — Vercel doesn't run native binaries.
+src-tauri/
+
+# Local dev artifacts
+.env.local
+.env*.local
+*.log
+.DS_Store

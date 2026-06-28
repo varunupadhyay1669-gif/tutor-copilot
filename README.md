@@ -39,3 +39,10 @@ npm run build
 The Tauri desktop shell loads the production Vercel app so the same UI works as a floating desktop overlay.
 
 See `DESKTOP_BUILD.md` for macOS and Windows packaging steps.
+
+## YouTube Opportunity Radar
+
+An isolated evidence-first YouTube channel research workflow is available at
+`/youtube-opportunities`. It uses official YouTube data plus a multi-agent
+analysis and audit pipeline. See
+[`docs/YOUTUBE_OPPORTUNITY_RADAR.md`](docs/YOUTUBE_OPPORTUNITY_RADAR.md).

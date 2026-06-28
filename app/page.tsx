@@ -1105,6 +1105,14 @@ export default function Page() {
           </span>
         </div>
         <div className="flex items-center gap-1.5">
+          <a
+            href="/coach"
+            role="button"
+            title="Open Coach Mode — engine-planned, machine-verified lessons"
+            className="inline-flex items-center rounded-full border border-violet-400/30 bg-violet-500/10 px-2.5 py-0.5 text-[11px] font-medium text-violet-200 transition hover:bg-violet-500/20"
+          >
+            Coach Mode →
+          </a>
           <div className="hidden items-center gap-1.5 min-[560px]:flex">
             <StatusPill label="mic" status={micStatus} />
             <StatusPill label="screen" status={screenStatus} />

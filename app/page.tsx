@@ -17,6 +17,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { createPortal } from "react-dom";
 import type {
   LLMConfig,
   SessionMeta,
@@ -35,6 +36,21 @@ import {
   onSuggestHotkey,
   setAlwaysOnTop,
 } from "@/lib/tauri";
+
+// Document Picture-in-Picture isn't in TypeScript's DOM lib yet. Declare the
+// slice we use so the floating-overlay feature type-checks. Chrome/Edge 116+.
+declare global {
+  interface DocumentPictureInPicture {
+    requestWindow(options?: {
+      width?: number;
+      height?: number;
+    }): Promise<Window>;
+    readonly window: Window | null;
+  }
+  interface Window {
+    documentPictureInPicture?: DocumentPictureInPicture;
+  }
+}
 
 const LLM_STORAGE_KEY = "tutorCopilot.llm";
 const DG_STORAGE_KEY = "tutorCopilot.deepgramKey";
@@ -243,6 +259,12 @@ export default function Page() {
   const [lastError, setLastError] = useState<string | null>(null);
   const [lastUsage, setLastUsage] = useState<UsageInfo | null>(null);
   const [openVizIdx, setOpenVizIdx] = useState<number | null>(null);
+
+  // Floating overlay (Document Picture-in-Picture). A real always-on-top OS
+  // window that mirrors the live suggestion cards so they hover over the
+  // whiteboard while the tutor teaches. Chrome/Edge only.
+  const [pipWindow, setPipWindow] = useState<Window | null>(null);
+  const pipWindowRef = useRef<Window | null>(null);
 
   // Live activity log — every async step pushes here so the user can see
   // what's actually happening in the background.
@@ -757,6 +779,60 @@ export default function Page() {
     }
   }, [isSuggesting, pushLog]);
 
+  const closeFloating = useCallback(() => {
+    pipWindowRef.current?.close();
+    pipWindowRef.current = null;
+    setPipWindow(null);
+  }, []);
+
+  const openFloating = useCallback(async () => {
+    if (pipWindowRef.current) {
+      // Already open — bring it back / toggle off.
+      closeFloating();
+      return;
+    }
+    const pipApi = window.documentPictureInPicture;
+    if (!pipApi) {
+      const msg =
+        "Floating overlay needs Chrome or Edge (latest). Your browser doesn't support it yet.";
+      setLastError(msg);
+      pushLog("error", msg);
+      return;
+    }
+    try {
+      pushLog("info", "Opening floating overlay…");
+      const win = await pipApi.requestWindow({ width: 380, height: 560 });
+      // Document PiP windows start blank — copy the app's stylesheets in so the
+      // glass UI renders identically inside the floating window.
+      document
+        .querySelectorAll('link[rel="stylesheet"], style')
+        .forEach((node) => {
+          win.document.head.appendChild(node.cloneNode(true));
+        });
+      const base = win.document.createElement("style");
+      base.textContent =
+        "html,body{margin:0;height:100%;background:#0a0a0b;color-scheme:dark;overflow:hidden}";
+      win.document.head.appendChild(base);
+      win.document.title = "Tutor Co-Pilot — overlay";
+      win.addEventListener("pagehide", () => {
+        pipWindowRef.current = null;
+        setPipWindow(null);
+        pushLog("info", "Floating overlay closed.");
+      });
+      pipWindowRef.current = win;
+      setPipWindow(win);
+      pushLog(
+        "ok",
+        "Floating overlay open. Drag it over your whiteboard — it stays on top.",
+      );
+    } catch (error) {
+      const msg =
+        error instanceof Error ? error.message : "Could not open overlay.";
+      setLastError(msg);
+      pushLog("error", `Floating overlay failed: ${msg}`);
+    }
+  }, [closeFloating, pushLog]);
+
   const loadDemoLesson = useCallback(() => {
     const now = Date.now();
     const demoTranscript: TranscriptTurn[] = [
@@ -992,6 +1068,7 @@ export default function Page() {
     return () => {
       stopMic();
       stopScreen();
+      pipWindowRef.current?.close();
     };
   }, [stopMic, stopScreen]);
 
@@ -1563,6 +1640,19 @@ export default function Page() {
             </button>
             <button
               type="button"
+              onClick={() => void openFloating()}
+              title="Pop the live suggestion cards into a small always-on-top window you can drag over your whiteboard (Chrome / Edge)."
+              className={`flex w-full items-center justify-center gap-2 rounded-xl border px-3 py-2 text-xs font-semibold transition ${
+                pipWindow
+                  ? "border-sky-400/40 bg-sky-400/15 text-sky-100 hover:bg-sky-400/20"
+                  : "border-sky-400/30 bg-sky-500/10 text-sky-200 hover:bg-sky-500/20"
+              }`}
+            >
+              <span aria-hidden>🪟</span>
+              {pipWindow ? "Close floating overlay" : "Float over whiteboard"}
+            </button>
+            <button
+              type="button"
               onClick={loadDemoLesson}
               className="w-full rounded-xl border border-white/10 bg-white/[0.03] px-3 py-2 text-xs font-medium text-zinc-300 transition hover:bg-white/[0.06]"
             >
@@ -1665,12 +1755,26 @@ export default function Page() {
             <h2 className="text-[11px] font-semibold uppercase tracking-[0.18em] text-zinc-400">
               Suggestions
             </h2>
-            {isSuggesting && (
-              <span className="flex items-center gap-1.5 text-[10px] text-amber-300">
-                <span className="h-1.5 w-1.5 animate-ping rounded-full bg-amber-400" />
-                generating
-              </span>
-            )}
+            <div className="flex items-center gap-2">
+              {isSuggesting && (
+                <span className="flex items-center gap-1.5 text-[10px] text-amber-300">
+                  <span className="h-1.5 w-1.5 animate-ping rounded-full bg-amber-400" />
+                  generating
+                </span>
+              )}
+              <button
+                type="button"
+                onClick={() => void openFloating()}
+                title="Float these cards over your whiteboard (Chrome / Edge)"
+                className={`rounded-full border px-2.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider transition ${
+                  pipWindow
+                    ? "border-sky-400/40 bg-sky-400/15 text-sky-100"
+                    : "border-sky-400/30 bg-sky-500/10 text-sky-200 hover:bg-sky-500/20"
+                }`}
+              >
+                {pipWindow ? "floating" : "🪟 float"}
+              </button>
+            </div>
           </header>
           <div className="flex-1 space-y-3 overflow-y-auto px-4 py-4">
             {cards.length === 0 && (
@@ -1679,73 +1783,37 @@ export default function Page() {
                 body="Hit Suggest to get an analogy, a worked example, a probing question, and a visualization snippet tailored to the last 90 seconds."
               />
             )}
-            {cards.map((card, idx) => {
-              const style = CARD_STYLES[card.type];
-              return (
-                <article
-                  key={idx}
-                  className={`fade-up group relative overflow-hidden rounded-xl border border-white/5 bg-white/[0.02] p-3.5 transition hover:bg-white/[0.04] before:absolute before:inset-y-0 before:left-0 before:w-[2px] ${style.accent}`}
-                >
-                  <div className="mb-1.5 flex items-center justify-between">
-                    <span
-                      className={`rounded-full border px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider ${style.badge}`}
-                    >
-                      {style.label}
-                    </span>
-                  </div>
-                  <h3 className="text-[13px] font-semibold leading-snug text-zinc-100">
-                    {card.title}
-                  </h3>
-                  <p className="mt-1.5 whitespace-pre-wrap text-[13px] leading-relaxed text-zinc-300">
-                    <span className="mb-1 block text-[10px] font-semibold uppercase tracking-[0.16em] text-zinc-500">
-                      {CARD_ACTIONS[card.type]}
-                    </span>
-                    {card.content}
-                  </p>
-                  <p className="mt-2 border-l-2 border-zinc-700/60 pl-2 text-[11px] italic text-zinc-500">
-                    {card.reason}
-                  </p>
-                  {card.type === "visualization_html" && card.html && (
-                    <div className="mt-2.5">
-                      <button
-                        onClick={() =>
-                          setOpenVizIdx(openVizIdx === idx ? null : idx)
-                        }
-                        className="rounded-md border border-white/10 bg-white/[0.03] px-2 py-1 text-[10px] font-medium text-zinc-300 transition hover:bg-white/[0.06]"
-                      >
-                        {openVizIdx === idx ? "Hide preview" : "Show preview"}
-                      </button>
-                      {openVizIdx === idx && (
-                        <iframe
-                          srcDoc={card.html}
-                          sandbox="allow-scripts"
-                          className="mt-2 h-64 w-full rounded-lg border border-white/10 bg-white"
-                        />
-                      )}
-                    </div>
-                  )}
-                  <div className="mt-2.5 flex gap-2 opacity-0 transition group-hover:opacity-100">
-                    <button
-                      className="rounded-md border border-white/10 bg-white/[0.03] px-2 py-1 text-[10px] font-medium text-zinc-300 transition hover:bg-white/[0.06]"
-                      onClick={() =>
-                        void navigator.clipboard.writeText(
-                          card.type === "visualization_html" && card.html
-                            ? card.html
-                            : card.content,
-                        )
-                      }
-                    >
-                      Copy
-                    </button>
-                  </div>
-                </article>
-              );
-            })}
+            {cards.map((card, idx) => (
+              <CardArticle
+                key={idx}
+                card={card}
+                idx={idx}
+                openVizIdx={openVizIdx}
+                setOpenVizIdx={setOpenVizIdx}
+              />
+            ))}
           </div>
         </section>
           </main>
         </div>
       </div>
+
+      {/* Floating overlay — mirrors live cards into an always-on-top window. */}
+      {pipWindow &&
+        createPortal(
+          <FloatingPanel
+            cards={cards}
+            stuckOn={stuckOn}
+            isSuggesting={isSuggesting}
+            autoSuggest={autoSuggest}
+            openVizIdx={openVizIdx}
+            setOpenVizIdx={setOpenVizIdx}
+            onSuggest={() => void requestSuggestions()}
+            onToggleAuto={setAutoSuggest}
+            onClose={closeFloating}
+          />,
+          pipWindow.document.body,
+        )}
 
       {/* Hidden video + canvas for screenshot capture */}
       <video ref={videoRef} className="hidden" muted playsInline />
@@ -1755,6 +1823,177 @@ export default function Page() {
 }
 
 // ───────────────────────── subcomponents ─────────────────────────
+
+function CardArticle({
+  card,
+  idx,
+  openVizIdx,
+  setOpenVizIdx,
+}: {
+  card: SuggestionCard;
+  idx: number;
+  openVizIdx: number | null;
+  setOpenVizIdx: (n: number | null) => void;
+}) {
+  const style = CARD_STYLES[card.type];
+  return (
+    <article
+      className={`fade-up group relative overflow-hidden rounded-xl border border-white/5 bg-white/[0.02] p-3.5 transition hover:bg-white/[0.04] before:absolute before:inset-y-0 before:left-0 before:w-[2px] ${style.accent}`}
+    >
+      <div className="mb-1.5 flex items-center justify-between">
+        <span
+          className={`rounded-full border px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider ${style.badge}`}
+        >
+          {style.label}
+        </span>
+      </div>
+      <h3 className="text-[13px] font-semibold leading-snug text-zinc-100">
+        {card.title}
+      </h3>
+      <p className="mt-1.5 whitespace-pre-wrap text-[13px] leading-relaxed text-zinc-300">
+        <span className="mb-1 block text-[10px] font-semibold uppercase tracking-[0.16em] text-zinc-500">
+          {CARD_ACTIONS[card.type]}
+        </span>
+        {card.content}
+      </p>
+      <p className="mt-2 border-l-2 border-zinc-700/60 pl-2 text-[11px] italic text-zinc-500">
+        {card.reason}
+      </p>
+      {card.type === "visualization_html" && card.html && (
+        <div className="mt-2.5">
+          <button
+            onClick={() => setOpenVizIdx(openVizIdx === idx ? null : idx)}
+            className="rounded-md border border-white/10 bg-white/[0.03] px-2 py-1 text-[10px] font-medium text-zinc-300 transition hover:bg-white/[0.06]"
+          >
+            {openVizIdx === idx ? "Hide preview" : "Show preview"}
+          </button>
+          {openVizIdx === idx && (
+            <iframe
+              srcDoc={card.html}
+              sandbox="allow-scripts"
+              className="mt-2 h-64 w-full rounded-lg border border-white/10 bg-white"
+            />
+          )}
+        </div>
+      )}
+      <div className="mt-2.5 flex gap-2 opacity-0 transition group-hover:opacity-100">
+        <button
+          className="rounded-md border border-white/10 bg-white/[0.03] px-2 py-1 text-[10px] font-medium text-zinc-300 transition hover:bg-white/[0.06]"
+          onClick={() =>
+            void navigator.clipboard.writeText(
+              card.type === "visualization_html" && card.html
+                ? card.html
+                : card.content,
+            )
+          }
+        >
+          Copy
+        </button>
+      </div>
+    </article>
+  );
+}
+
+// The body rendered (via portal) inside the floating Document-PiP window.
+// Mirrors the live cards and carries its own Suggest + auto controls so the
+// tutor can drive the co-pilot without leaving the overlay.
+function FloatingPanel({
+  cards,
+  stuckOn,
+  isSuggesting,
+  autoSuggest,
+  openVizIdx,
+  setOpenVizIdx,
+  onSuggest,
+  onToggleAuto,
+  onClose,
+}: {
+  cards: SuggestionCard[];
+  stuckOn: string | null;
+  isSuggesting: boolean;
+  autoSuggest: boolean;
+  openVizIdx: number | null;
+  setOpenVizIdx: (n: number | null) => void;
+  onSuggest: () => void;
+  onToggleAuto: (v: boolean) => void;
+  onClose: () => void;
+}) {
+  return (
+    <div className="flex h-screen flex-col bg-[radial-gradient(circle_at_20%_0%,rgba(251,191,36,0.12),transparent_40%),linear-gradient(160deg,#0a0a0b,#111014)] text-zinc-100">
+      <header
+        data-tauri-drag-region
+        className="flex shrink-0 items-center justify-between gap-2 border-b border-white/10 bg-white/[0.04] px-3 py-2 backdrop-blur-xl"
+      >
+        <div className="flex items-center gap-1.5">
+          <span className="h-1.5 w-1.5 rounded-full bg-amber-400 shadow-[0_0_10px_rgba(251,191,36,0.6)]" />
+          <span className="text-[11px] font-semibold tracking-tight text-zinc-200">
+            Co-Pilot
+          </span>
+          {isSuggesting && (
+            <span className="ml-1 flex items-center gap-1 text-[9px] text-amber-300">
+              <span className="h-1 w-1 animate-ping rounded-full bg-amber-400" />
+              thinking
+            </span>
+          )}
+        </div>
+        <div className="flex items-center gap-1.5">
+          <button
+            onClick={onSuggest}
+            disabled={isSuggesting}
+            className="rounded-md bg-gradient-to-b from-amber-400 to-amber-500 px-2.5 py-1 text-[11px] font-semibold text-zinc-950 transition hover:from-amber-300 hover:to-amber-400 disabled:cursor-not-allowed disabled:opacity-60"
+          >
+            {isSuggesting ? "…" : "Suggest"}
+          </button>
+          <button
+            onClick={() => onToggleAuto(!autoSuggest)}
+            title="Auto-suggest every 30s"
+            className={`rounded-md border px-2 py-1 text-[10px] font-semibold uppercase tracking-wider transition ${
+              autoSuggest
+                ? "border-amber-300/50 bg-amber-300/15 text-amber-100"
+                : "border-white/10 bg-white/[0.03] text-zinc-400 hover:bg-white/[0.06]"
+            }`}
+          >
+            auto
+          </button>
+          <button
+            onClick={onClose}
+            aria-label="Close overlay"
+            className="rounded-md border border-white/10 bg-white/[0.03] px-2 py-1 text-[10px] font-semibold text-zinc-400 transition hover:bg-rose-400/15 hover:text-rose-200"
+          >
+            ✕
+          </button>
+        </div>
+      </header>
+      {stuckOn && (
+        <div className="shrink-0 border-b border-white/5 bg-amber-400/[0.06] px-3 py-1.5 text-[10px] text-amber-300">
+          stuck on: <span className="text-amber-200">{stuckOn}</span>
+        </div>
+      )}
+      <div className="flex-1 space-y-2.5 overflow-y-auto p-2.5">
+        {cards.length === 0 ? (
+          <div className="flex h-full flex-col items-center justify-center gap-1 px-4 text-center">
+            <p className="text-sm font-medium text-zinc-300">Ready</p>
+            <p className="max-w-[26ch] text-[11px] leading-relaxed text-zinc-500">
+              Hit <span className="text-amber-300">Suggest</span> or turn on{" "}
+              <span className="text-amber-300">auto</span> to get live coaching
+              cards here while you teach.
+            </p>
+          </div>
+        ) : (
+          cards.map((card, idx) => (
+            <CardArticle
+              key={idx}
+              card={card}
+              idx={idx}
+              openVizIdx={openVizIdx}
+              setOpenVizIdx={setOpenVizIdx}
+            />
+          ))
+        )}
+      </div>
+    </div>
+  );
+}
 
 function SectionLabel({ children }: { children: React.ReactNode }) {
   return (

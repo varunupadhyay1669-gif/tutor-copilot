@@ -24,7 +24,7 @@ Right-click the tray icon (near the clock) to change: fade time (5 s to never), 
 Settings are saved in `%APPDATA%\GlassPad\settings.json`.
 
 ## Build
-Every push to `main` builds `GlassPad.exe` on GitHub Actions and publishes it as a Release.
+Every push to `main` (or the `glass-pad` branch) builds `GlassPad.exe` on GitHub Actions and publishes it as a Release.
 Locally: `dotnet publish src/GlassPad/GlassPad.csproj -c Release -r win-x64 --self-contained -p:PublishSingleFile=true`.
 
 Inspired by the open-source screen-ink tools gInk / ppInk; written from scratch.

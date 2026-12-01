@@ -1,0 +1,47 @@
+name: Build Glass Pad
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+
+      - name: Build single-file GlassPad.exe
+        run: >
+          dotnet publish src/GlassPad/GlassPad.csproj -c Release -r win-x64
+          --self-contained true
+          -p:PublishSingleFile=true
+          -p:IncludeNativeLibrariesForSelfExtract=true
+          -p:EnableCompressionInSingleFile=true
+          -p:Version=1.0.${{ github.run_number }}
+          -o out
+
+      - name: Upload build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: GlassPad
+          path: out/GlassPad.exe
+
+      - name: Publish as a GitHub Release (easy download)
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.0.${{ github.run_number }}
+          name: Glass Pad 1.0.${{ github.run_number }}
+          make_latest: true
+          files: out/GlassPad.exe
+          body: |
+            Download **GlassPad.exe** below and double-click it.
+            If Windows shows "Windows protected your PC", click **More info → Run anyway** (the app isn't code-signed).
+            Then press **Ctrl+Alt+Space** to write on your screen.
